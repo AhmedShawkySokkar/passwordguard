@@ -4,7 +4,7 @@ project(PasswordGuard VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-if(CMAKE_SOURCE_DIR STREQEQL CMAKE_BINARY_DIR)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
     message(FATAL_ERROR "In-source builds are not allowed. Please run cmake from a separate build directory.")
 endif()
 
@@ -25,11 +25,11 @@ endif()
 configure_file(src/BuildConfig.hpp.in ${CMAKE_BINARY_DIR}/generated/BuildConfig.hpp @ONLY)
 
 include(FetchContent)
-FetchContentDeclare(
+FetchContent_Declare(
     nlohmann_json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
 )
-FetchContentMakeAvailable(nlohmann_json)
+FetchContent_MakeAvailable(nlohmann_json)
 
 add_library(pg_core STATIC
     src/Policies.cpp
@@ -47,12 +47,12 @@ target_link_libraries(passwordguard PRIVATE pg_core)
 
 if(ENABLE_TESTS)
     enable_testing()
-    FetchContentDeclare(
+    FetchContent_Declare(
         googletest
         URL https://github.com/google/googletest/releases/download/v1.15.2/googletest-1.15.2.tar.gz
     )
     set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    FetchContentMakeAvailable(googletest)
+    FetchContent_MakeAvailable(googletest)
 
     add_executable(unit_tests tests/test_main.cpp)
     target_link_libraries(unit_tests PRIVATE pg_core GTest::gtest_main)
@@ -64,8 +64,8 @@ if(BUILD_DOC)
     find_package(Doxygen)
     if(DOXYGEN_FOUND)
         configure_file(docs/Doxyfile.in ${CMAKE_BINARY_DIR}/Doxyfile @ONLY)
-        add_target(doc_doxygen ALL
-            COMMAND '${DOXYGEN_EXECUTABLE}' '${CMAKE_BINARY_DIR}/Doxyfile'
+        add_custom_target(doc_doxygen ALL
+            COMMAND ${DOXYGEN_EXECUTABLE} ${CMAKE_BINARY_DIR}/Doxyfile
             WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             COMMENT "Generating HTML API documentation with Doxygen"
         )
