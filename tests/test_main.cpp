@@ -122,12 +122,12 @@ TEST(JsonAdapterOutputTest, VerifiesGeneratedJsonFileAndRoundTrip) {
     in_file >> generated_json;
     in_file.close();
 
-    EXPECT_EQ(generated_json["policy_used"], "PinCodePolicy (4 digits)");
-    EXPECT_EQ(generated_json["total_checked"], 3);
+    EXPECT_EQ(generated_json["policy"], "PinCodePolicy (4 digits)");
     EXPECT_EQ(generated_json["passed"], 2);
     EXPECT_EQ(generated_json["failed"], 1);
-    EXPECT_EQ(generated_json["min_password_length"], 4);
-    EXPECT_EQ(generated_json["max_password_length"], 4);
+    EXPECT_EQ(generated_json["total"], 3);
+    EXPECT_EQ(generated_json["min_length"], 4);
+    EXPECT_EQ(generated_json["max_length"], 4);
 
     // Verify round-trip parsing back into AuditSummary
     auto in_sum = passwordguard::JsonReportAdapter::readReport(report_path);
