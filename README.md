@@ -6,7 +6,7 @@
 - **Design Patterns**: Strategy, Factory Method, Observer, and Adapter patterns designed with separation of concerns and RAII resource management.
 - **Third-Party Library Integration**: Integration of `nlohmann/json` via CMake `FetchContent` isolated behind an adapter interface.
 - **Automated Documentation**: Doxygen HTML API documentation generated via `-DBUILD_DOC=ON`.
-- **Testing & Continuous Integration**: Release-safe CTest unit test suite, `cppcheck` static analysis, and `Valgrind` heap leak checks.
+- **Testing & Continuous Integration**: GoogleTest (`gtest`) unit & output test suite executed via CTest, `cppcheck` static analysis, and `Valgrind` heap leak checks.
 
 ## 2. Software Architecture & Design Patterns
 - **Strategy Pattern (`IPasswordPolicy`)**: Encapsulates interchangeable password validation algorithms (`BasicLengthPolicy`, `PinCodePolicy`, `StrictAdminPolicy`).

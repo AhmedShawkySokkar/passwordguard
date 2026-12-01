@@ -1,121 +1,148 @@
 /**
  * @file test_main.cpp
- * @brief Unit and error-handling test suite for PasswordGuard.
+ * @brief GoogleTest unit and output verification suite for PasswordGuard.
  */
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include "passwordguard/Utils.hpp"
 #include "passwordguard/Policies.hpp"
 #include "passwordguard/Observer.hpp"
 #include "passwordguard/ReportAdapter.hpp"
+#include <cstdio>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#define PG_CHECK(cond) \
-    do { \
-        if (!(cond)) { \
-            throw std::runtime_error(std::string("Test assertion failed: ") + #cond + \
-                                     " at " + __FILE__ + ":" + std::to_string(__LINE__)); \
-        } \
-    } while (false)
+namespace {
 
-template<typename ExceptionType, typename Func>
-void check_throws(Func fn, const std::string& context) {
-    bool threw = false;
-    try {
-        fn();
-    } catch (const ExceptionType&) {
-        threw = true;
-    }
-    if (!threw) {
-        throw std::runtime_error("Expected exception was not thrown in: " + context);
-    }
-}
+// RAII helper to capture std::cout output cleanly during tests
+class CoutCapture {
+public:
+    CoutCapture() : m_old_buf(std::cout.rdbuf(m_buffer.rdbuf())) {}
+    ~CoutCapture() { std::cout.rdbuf(m_old_buf); }
 
-void test_extents() {
+    CoutCapture(const CoutCapture&) = delete;
+    CoutCapture& operator=(const CoutCapture&) = delete;
+
+    std::string str() const { return m_buffer.str(); }
+
+private:
+    std::ostringstream m_buffer;
+    std::streambuf* m_old_buf;
+};
+
+} // namespace
+
+TEST(UtilsTest, ComputesMinAndMaxExtents) {
     std::vector<int> v{{ 1, 1, 2, 6, -2, 3, 5, 5 }};
     auto e = tk::extents(v);
-    PG_CHECK((e == std::array<int, 2>{{ -2, 6 }}));
+    EXPECT_EQ(e, (std::array<int, 2>{{ -2, 6 }}));
 
     std::vector<std::size_t> w{{ 1, 1, 2, 6, 2, 3, 5, 5 }};
     auto f = tk::extents(w);
-    PG_CHECK((f == std::array<std::size_t, 2>{{ 1, 6 }}));
-
-    check_throws<std::invalid_argument>([]() {
-        std::vector<int> empty_vec;
-        tk::extents(empty_vec);
-    }, "tk::extents on empty vector");
-
-    std::cout << "[PASS] Unit Test: tk::extents & empty-input error handling\n";
+    EXPECT_EQ(f, (std::array<std::size_t, 2>{{ 1, 6 }}));
 }
 
-void test_strategies_and_factory() {
+TEST(UtilsTest, ThrowsOnEmptyVector) {
+    std::vector<int> empty_vec;
+    EXPECT_THROW(tk::extents(empty_vec), std::invalid_argument);
+}
+
+TEST(PoliciesTest, BasicLengthPolicyValidation) {
     auto basic = passwordguard::PolicyFactory::createPolicy("basic");
-    PG_CHECK(basic->isValid("") == false);
-    PG_CHECK(basic->isValid("12345") == false);
-    PG_CHECK(basic->isValid("123456") == true);
+    EXPECT_FALSE(basic->isValid(""));
+    EXPECT_FALSE(basic->isValid("12345"));
+    EXPECT_TRUE(basic->isValid("123456"));
+}
 
+TEST(PoliciesTest, PinCodePolicyValidation) {
     auto pin = passwordguard::PolicyFactory::createPolicy("pin");
-    PG_CHECK(pin->isValid("1234") == true);
-    PG_CHECK(pin->isValid("123a") == false);
-    PG_CHECK(pin->isValid("12345") == false);
+    EXPECT_TRUE(pin->isValid("1234"));
+    EXPECT_FALSE(pin->isValid("123a"));
+    EXPECT_FALSE(pin->isValid("12345"));
+}
 
+TEST(PoliciesTest, StrictAdminPolicyValidation) {
     auto strict = passwordguard::PolicyFactory::createPolicy("strict");
-    PG_CHECK(strict->isValid("short1A") == false);
-    PG_CHECK(strict->isValid("alllowercase1") == false);
-    PG_CHECK(strict->isValid("NoDigitsHere") == false);
-    PG_CHECK(strict->isValid("ValidPass1") == true);
-
-    check_throws<std::invalid_argument>([]() {
-        passwordguard::PolicyFactory::createPolicy("unknown_policy");
-    }, "PolicyFactory unknown policy");
-
-    std::cout << "[PASS] Unit Test: Strategy policies & PolicyFactory\n";
+    EXPECT_FALSE(strict->isValid("short1A"));
+    EXPECT_FALSE(strict->isValid("alllowercase1"));
+    EXPECT_FALSE(strict->isValid("NoDigitsHere"));
+    EXPECT_TRUE(strict->isValid("ValidPass1"));
 }
 
-void test_observer_and_json_adapter() {
-    PG_CHECK(passwordguard::ConsoleAuditObserver::maskPassword("a") == "*");
-    PG_CHECK(passwordguard::ConsoleAuditObserver::maskPassword("ab") == "**");
-    PG_CHECK(passwordguard::ConsoleAuditObserver::maskPassword("Admin2026") == "Ad*******");
+TEST(PoliciesTest, FactoryExceptionHandling) {
+    EXPECT_NO_THROW(passwordguard::PolicyFactory::createPolicy("strict"));
+    EXPECT_THROW(passwordguard::PolicyFactory::createPolicy("unknown_policy"), std::invalid_argument);
+}
 
-    auto policy = passwordguard::PolicyFactory::createPolicy("pin");
+TEST(ObserverOutputTest, MasksPasswordStrings) {
+    EXPECT_EQ(passwordguard::ConsoleAuditObserver::maskPassword("a"), "*");
+    EXPECT_EQ(passwordguard::ConsoleAuditObserver::maskPassword("ab"), "**");
+    EXPECT_EQ(passwordguard::ConsoleAuditObserver::maskPassword("Admin2026"), "Ad*******");
+}
+
+TEST(ObserverOutputTest, VerifiesExactConsoleOutputAndCounts) {
+    auto policy = passwordguard::PolicyFactory::createPolicy("strict");
     passwordguard::PasswordEvaluator evaluator(*policy);
-    passwordguard::ConsoleAuditObserver spy(false);
-    evaluator.attachObserver(&spy);
+    passwordguard::ConsoleAuditObserver observer(true);
+    evaluator.attachObserver(&observer);
 
-    evaluator.evaluate("9999");
-    evaluator.evaluate("0000");
-    evaluator.evaluate("abcd");
+    std::string captured_output;
+    {
+        CoutCapture capture;
+        evaluator.evaluate("Admin2026");
+        evaluator.evaluate("weak");
+        captured_output = capture.str();
+    }
 
-    PG_CHECK(spy.passedCount() == 2);
-    PG_CHECK(spy.failedCount() == 1);
+    const std::string expected_output =
+        "  [PASS] Password: \"Ad*******\" (length: 9)\n"
+        "  [FAIL] Password: \"we**\" (length: 4)\n";
 
-    passwordguard::AuditSummary out_sum{policy->name(), 2, 1, 4, 4};
-    passwordguard::JsonReportAdapter adapter;
-    adapter.exportReport("test_audit.json", out_sum);
-
-    auto in_sum = passwordguard::JsonReportAdapter::readReport("test_audit.json");
-    PG_CHECK(in_sum.passed == 2);
-    PG_CHECK(in_sum.failed == 1);
-    PG_CHECK(in_sum.min_length == 4);
-    PG_CHECK(in_sum.max_length == 4);
-
-    check_throws<std::runtime_error>([]() {
-        passwordguard::JsonReportAdapter::readReport("non_existent_report_12345.json");
-    }, "JsonReportAdapter missing file");
-
-    std::cout << "[PASS] Unit Test: Observer masking & JSON Adapter\n";
+    EXPECT_EQ(captured_output, expected_output);
+    EXPECT_EQ(observer.passedCount(), 1);
+    EXPECT_EQ(observer.failedCount(), 1);
 }
 
-int main() {
-    try {
-        test_extents();
-        test_strategies_and_factory();
-        test_observer_and_json_adapter();
-        std::cout << "All PasswordGuard unit tests passed successfully!\n";
-        return 0;
-    } catch (const std::exception& e) {
-        std::cerr << "[FAIL] " << e.what() << "\n";
-        return 1;
-    }
+TEST(JsonAdapterOutputTest, VerifiesGeneratedJsonFileAndRoundTrip) {
+    const std::string report_path = "gtest_audit_output.json";
+    std::remove(report_path.c_str());
+
+    passwordguard::AuditSummary out_sum{"PinCodePolicy (4 digits)", 2, 1, 4, 4};
+    passwordguard::JsonReportAdapter adapter;
+    EXPECT_NO_THROW(adapter.exportReport(report_path, out_sum));
+
+    // Verify the exact generated JSON document structure and values
+    std::ifstream in_file(report_path);
+    ASSERT_TRUE(in_file.is_open());
+    nlohmann::json generated_json;
+    in_file >> generated_json;
+    in_file.close();
+
+    EXPECT_EQ(generated_json["policy"], "PinCodePolicy (4 digits)");
+    EXPECT_EQ(generated_json["passed"], 2);
+    EXPECT_EQ(generated_json["failed"], 1);
+    EXPECT_EQ(generated_json["total"], 3);
+    EXPECT_EQ(generated_json["min_length"], 4);
+    EXPECT_EQ(generated_json["max_length"], 4);
+
+    // Verify round-trip parsing back into AuditSummary
+    auto in_sum = passwordguard::JsonReportAdapter::readReport(report_path);
+    EXPECT_EQ(in_sum.policy_name, "PinCodePolicy (4 digits)");
+    EXPECT_EQ(in_sum.passed, 2);
+    EXPECT_EQ(in_sum.failed, 1);
+    EXPECT_EQ(in_sum.min_length, 4);
+    EXPECT_EQ(in_sum.max_length, 4);
+
+    std::remove(report_path.c_str());
+}
+
+TEST(JsonAdapterOutputTest, ThrowsWhenReadingMissingReportFile) {
+    EXPECT_THROW(
+        passwordguard::JsonReportAdapter::readReport("non_existent_report_12345.json"),
+        std::runtime_error
+    );
 }
